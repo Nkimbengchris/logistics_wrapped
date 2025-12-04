@@ -1,0 +1,7 @@
+logistics_dbt:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: '../logistics.duckdb' # Path relative to the dbt project folder
+      schema: 'main'

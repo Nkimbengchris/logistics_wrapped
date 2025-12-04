@@ -1,0 +1,9 @@
+version: 2
+
+sources:
+  - name: logistics
+    schema: raw_data # The schema where dlt loaded the data
+    tables:
+      - name: users
+      - name: orders
+      - name: shipments

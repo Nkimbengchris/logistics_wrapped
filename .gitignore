@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Data & Database
+data/
+*.duckdb
+*.duckdb.wal
+
+# Node.js / Frontend
+node_modules/
+.next/
+out/
+build/
+dist/
+
+# dbt
+target/
+dbt_packages/
+logs/
+
+# System
+.DS_Store
