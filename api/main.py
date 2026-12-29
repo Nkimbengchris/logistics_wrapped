@@ -35,6 +35,15 @@ def get_db_connection():
 def read_root():
     return {"message": "Welcome to Logistics Wrapped API! Visit /wrapped/{user_id} to see stats."}
 
+@app.get("/users")
+def list_users():
+    con = get_db_connection()
+    try:
+        rows = con.execute("SELECT user_id, name FROM mart_user_wrapped ORDER BY name").fetchall()
+        return [{"user_id": r[0], "name": r[1]} for r in rows]
+    finally:
+        con.close()
+
 @app.get("/wrapped/{user_id}")
 def get_user_wrapped(user_id: str):
     con = get_db_connection()
@@ -43,8 +52,7 @@ def get_user_wrapped(user_id: str):
         # We query the 'Gold' layer (mart_user_wrapped).
         # Always use parameterized queries (though DuckDB python client handles binding safely)
         # to avoid SQL Injection.
-        query = f"SELECT * FROM mart_user_wrapped WHERE user_id = '{user_id}'"
-        result = con.sql(query).fetchone()
+        result = con.execute("SELECT * FROM mart_user_wrapped WHERE user_id = ?", [user_id]).fetchone()
         
         if not result:
             raise HTTPException(status_code=404, detail="User not found")
