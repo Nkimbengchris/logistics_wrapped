@@ -69,16 +69,6 @@ def get_user_wrapped(user_id: str):
     finally:
         con.close()
 
-@app.get("/users")
-def get_all_users_for_demo():
-    """Helper endpoint to get a list of user IDs for the demo UI"""
-    con = get_db_connection()
-    try:
-        result = con.sql("SELECT user_id, name FROM mart_user_wrapped LIMIT 10").fetchall()
-        return [{"user_id": r[0], "name": r[1]} for r in result]
-    finally:
-        con.close()
-
 if __name__ == "__main__":
     import uvicorn
     # Run on port 8000
