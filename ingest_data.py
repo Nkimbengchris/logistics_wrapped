@@ -1,52 +1,77 @@
-import dlt
+"""Build a fresh full snapshot. Keep the last published file on any error."""
+
 import json
+import os
 from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
 
-# 🎓 Engineering Note:
-# This is our "Extract & Load" (EL) pipeline.
-# We use 'dlt' because it automatically infers the schema from our JSON data.
-# If we added a new field to 'users.json' tomorrow, dlt would automatically 
-# add a column to the DuckDB table. No manual 'ALTER TABLE' needed!
+os.environ["RUNTIME__DLTHUB_TELEMETRY"] = "false"
+os.environ["DO_NOT_TRACK"] = "1"
 
-DATA_DIR = Path("data")
+import dlt
+import duckdb
 
-# 1. Define the Pipeline
-# We tell dlt to use 'duckdb' as the destination and store data in 'logistics.duckdb'
-pipeline = dlt.pipeline(
-    pipeline_name="logistics_ingestion",
-    destination=dlt.destinations.duckdb("logistics_wrapped/logistics.duckdb"),
-    dataset_name="raw_data" # This will be the schema name in DuckDB
-)
+ROOT = Path(__file__).resolve().parent
+PROJECT = ROOT / "logistics_dbt"
 
-# 2. Define Resources (The "Extract" part)
-# A 'resource' is just a function that yields data. 
-# dlt handles the rest (buffering, batching, loading).
 
-@dlt.resource(table_name="users", write_disposition="replace")
-def load_users():
-    with open(DATA_DIR / "users.json", "r") as f:
-        data = json.load(f)
-        yield data
+def publish(source=ROOT / "data", target=ROOT / "logistics.duckdb"):
+    # One writer per dataset. Stage on the destination filesystem for atomic rename.
+    with TemporaryDirectory(dir=target.parent, prefix=".build-") as tmp:
+        candidate = Path(tmp) / "candidate.duckdb"
+        resources = []
+        for table in ("users", "orders", "shipments"):
+            rows = json.loads((source / f"{table}.json").read_text())
+            if not isinstance(rows, list) or not rows:
+                raise ValueError(f"Expected a nonempty snapshot for {table}")
+            resources.append(
+                dlt.resource(rows, name=table, write_disposition="replace")
+            )
 
-@dlt.resource(table_name="orders", write_disposition="append")
-def load_orders():
-    with open(DATA_DIR / "orders.json", "r") as f:
-        data = json.load(f)
-        yield data
+        pipeline = dlt.pipeline(
+            pipeline_name="logistics_ingestion",
+            pipelines_dir=str(Path(tmp) / "state"),
+            destination=dlt.destinations.duckdb(str(candidate)),
+            dataset_name="raw_data",
+        )
+        pipeline.run(resources).raise_on_failed_jobs()
 
-@dlt.resource(table_name="shipments", write_disposition="append")
-def load_shipments():
-    with open(DATA_DIR / "shipments.json", "r") as f:
-        data = json.load(f)
-        yield data
+        subprocess.run(
+            [
+                "dbt",
+                "build",
+                "--profiles-dir",
+                ".",
+                "--target-path",
+                str(Path(tmp) / "target"),
+            ],
+            cwd=PROJECT,
+            check=True,
+            env={
+                **os.environ,
+                "WRAPPED_BUILD_DB": str(candidate),
+                "DBT_SEND_ANONYMOUS_USAGE_STATS": "false",
+                "DBT_LOG_PATH": str(Path(tmp) / "logs"),
+            },
+        )
+        with duckdb.connect(str(candidate)) as con:
+            result = con.execute("""
+                select (select count(*) from raw_data.orders) as input_orders,
+                       (select count(*) from rejected_orders) as rejected,
+                       count(*) as users, sum(total_orders) as deliveries,
+                       sum(total_distance_km) as km from mart_user_wrapped
+            """).fetchone()
+            con.execute("checkpoint")
+        os.replace(candidate, target)
+        return dict(
+            zip(
+                ("input_orders", "rejected", "users", "deliveries", "km"),
+                result,
+                strict=True,
+            )
+        )
+
 
 if __name__ == "__main__":
-    print("🚀 Starting Ingestion Pipeline...")
-    
-    # 3. Run the Pipeline (The "Load" part)
-    # We pass our resources to the pipeline.run() method.
-    load_info = pipeline.run([load_users, load_orders, load_shipments])
-    
-    print(load_info)
-    print("\n✅ Data successfully loaded into DuckDB!")
-    print("Run 'dlt pipeline logistics_ingestion show' to see the load status.")
+    print(json.dumps(publish(), sort_keys=True))

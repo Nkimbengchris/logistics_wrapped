@@ -1,65 +1,48 @@
 # Logistics Wrapped
 
-An end-to-end logistics data platform: raw operational JSON in, a governed gold-layer mart out, served through an API to a "year in review" style dashboard. Built to show the full path a data engineer owns — ingestion, transformation, modelling, and serving — in one small, readable system.
+**How many deliveries did each customer receive in 2025?** A customer can place an order without receiving a package. This pipeline checks a full export, publishes one summary per user and serves it to a searchable dashboard.
 
-**Stack:** Python · dlt · DuckDB · dbt · FastAPI · Next.js (TypeScript)
-**Pattern:** ELT — land raw, transform in the warehouse, serve one contract table
+| 500 synthetic orders | 8 rejected | 492 valid | 133 delivered |
+|---|---|---|---|
+| Seed 42, 100 customers | Missing or nonpositive weight | 110 cancelled, 117 processing, 132 in transit, 133 delivered | 323,544 km across all completed shipments |
+
+[Publication code](ingest_data.py) · [Reconciliation SQL](logistics_dbt/tests/reconcile_deliveries.sql) · [Replay and failure test](tests/test_snapshot.py)
 
 ```mermaid
 flowchart LR
-    A[Operational JSON<br/>users · orders · shipments] -->|dlt ingestion| B[(DuckDB<br/>raw_data schema)]
-    B -->|dbt staging views<br/>clean + conform| C[stg_users · stg_orders<br/>stg_shipments]
-    C -->|dbt marts| D[int_orders_enriched]
-    D --> E[(mart_user_wrapped<br/>gold contract)]
-    E -->|FastAPI| F[Next.js dashboard]
+  A[JSON snapshots] -->|dlt| B[(Candidate DuckDB)]
+  B --> C[dbt staging]
+  C --> D[Rejected weights]
+  C --> E[Delivery mart]
+  E --> F{Checks pass?}
+  F -->|Yes| G[(Published snapshot)]
+  F -->|No| H[Discard candidate]
+  G --> I[FastAPI] --> J[Next.js]
 ```
 
-## What this demonstrates
+## Run locally
 
-- **Ingestion with schema evolution** — `ingest_data.py` uses dlt resources with explicit write dispositions (`replace` for users, `append` for orders/shipments), so new source fields land without manual DDL.
-- **Layered dbt modelling** — staging models rename, cast, and enforce quality rules (for example, orders with non-positive weight are filtered in `stg_orders`); marts build one enriched order model and one user-level gold mart.
-- **A gold contract, not dashboard SQL** — `mart_user_wrapped` is the single table the API reads: total orders, distance, weight, carbon saved, average delivery time, and favourite carrier per user.
-- **Serving layer** — FastAPI reads DuckDB read-only and exposes `/users` and `/wrapped/{user_id}`; the Next.js frontend renders the wrapped experience from that contract.
-- **Reproducible synthetic data** — `generate_data.py` seeds Faker (100 users, 500 orders) and deliberately injects dirty data so the quality rules have something real to catch. No production data, no PII.
-
-## Repository structure
-
-```
-├── generate_data.py        # Seeded synthetic data (users, orders, shipments)
-├── ingest_data.py          # dlt EL pipeline into DuckDB (raw_data schema)
-├── logistics_dbt/          # dbt project: staging views → marts (tables)
-│   └── models/
-│       ├── staging/        # stg_users, stg_orders, stg_shipments
-│       └── marts/          # int_orders_enriched, mart_user_wrapped
-├── api/main.py             # FastAPI service over the gold mart
-└── web/                    # Next.js dashboard
-```
-
-## Run it
+From the repository root on macOS or Linux with Python 3.12 and Node 22 or 24, use a fresh virtual environment. The generator writes synthetic JSON under `data/`. The loader publishes to `logistics.duckdb`.
 
 ```bash
-# 1. Python environment
-python3 -m venv .venv && source .venv/bin/activate
-pip install "dlt[duckdb]" dbt-duckdb fastapi uvicorn duckdb faker
-
-# 2. Generate + ingest + transform
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
 python generate_data.py
 python ingest_data.py
-cd logistics_dbt && dbt build && cd ..
-
-# 3. API (http://localhost:8000)
-python api/main.py
-
-# 4. Frontend (http://localhost:3000)
-cd web && npm install && npm run dev
+python -m pytest -q
+python -m uvicorn api.main:app --host 127.0.0.1 --port 8000
 ```
 
-## Design decisions
+In another terminal, run `cd web && npm ci && npm run dev`. Open [the dashboard](http://localhost:3000) or [the API docs](http://localhost:8000/docs). Select a customer and advance with a click or Enter.
 
-- **DuckDB as the warehouse** keeps the whole platform runnable on a laptop while preserving real ELT semantics; the dbt models port directly to Snowflake or Databricks.
-- **Quality rules live in staging**, closest to the source, so marts can assume clean inputs.
-- **The API never writes** and never queries raw tables — it serves the gold contract only, which keeps metric definitions in one place.
+## What can go wrong?
 
-## Status
+- **Replayed export.** Appending the same orders multiplies both sides of a join. Each run builds an isolated database from a complete export and checks it before replacing the published file. The integration test compares every result row across two runs.
+- **Multiple shipments.** This sample assumes at most one shipment per order. A second shipment stops publication. To support split fulfillment, aggregate parcel distance by order first and count the order weight only once.
+- **Missing or invalid data.** Invalid weights remain queryable in `rejected_orders`. Unknown users, duplicate keys and missing shipments for shipped or delivered orders block the snapshot. Users with no deliveries still receive a summary.
+- **Metric limits.** Transit time is a distance estimate at 500 km per day. Offsets sum supplied values only. The API excludes email and street address. This is an unauthenticated local demo for synthetic data.
 
-Portfolio project, runnable end to end locally. Next steps: dbt tests (unique / not-null / relationships) in CI, incremental ingestion, and containerised deployment.
+## Why a full snapshot?
+
+At 500 orders, rebuilding makes corrections and deletions straightforward. The file swap assumes one writer and a local filesystem. Start a new API request after publishing. At larger volumes I would version inputs, rebuild affected users and reconcile each changed partition before updating the serving pointer.

@@ -23,3 +23,9 @@ logs/
 
 # System
 .DS_Store
+
+.user.yml
+.dlt/
+.build-*/
+.pytest_cache/
+.ruff_cache/

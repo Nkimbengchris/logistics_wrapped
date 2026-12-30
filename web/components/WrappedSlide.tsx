@@ -23,7 +23,8 @@ export default function WrappedSlide({
     if (!isActive) return null;
 
     return (
-        <motion.div
+        <motion.button
+            type="button"
             className={`fixed inset-0 flex flex-col items-center justify-center p-8 text-white cursor-pointer ${bgColor}`}
             onClick={onClick}
             initial={{ opacity: 0, scale: 0.9 }}
@@ -53,7 +54,7 @@ export default function WrappedSlide({
                 initial={{ scale: 0.5, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
                 transition={{ delay: 0.6, type: "spring" }}
-                className="text-6xl font-black mb-6 text-center"
+                className="text-4xl sm:text-6xl font-black mb-6 text-center"
             >
                 {value}
             </motion.div>
@@ -67,9 +68,6 @@ export default function WrappedSlide({
                 {description}
             </motion.p>
 
-            <div className="absolute bottom-8 text-sm opacity-50 animate-bounce">
-                Tap to continue
-            </div>
-        </motion.div>
+        </motion.button>
     );
 }

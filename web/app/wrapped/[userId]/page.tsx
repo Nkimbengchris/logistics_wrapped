@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Package, Truck, Scale, Leaf, Clock, Award } from "lucide-react";
 import WrappedSlide from "@/components/WrappedSlide";
@@ -12,8 +13,8 @@ interface UserStats {
     total_distance_km: number;
     total_weight_kg: number;
     total_carbon_saved_g: number;
-    avg_delivery_time: number;
-    favorite_carrier: string;
+    avg_delivery_time: number | null;
+    favorite_carrier: string | null;
 }
 
 export default function WrappedPage() {
@@ -39,29 +40,29 @@ export default function WrappedPage() {
     }, [params.userId]);
 
     if (loading) return <div className="flex h-screen items-center justify-center bg-black text-white">Loading your year...</div>;
-    if (!stats) return <div className="flex h-screen items-center justify-center bg-black text-white">User not found</div>;
+    if (!stats) return <div className="flex h-screen items-center justify-center bg-black text-white">Report unavailable. Check the customer and local API.</div>;
 
     const slides = [
         {
             bgColor: "bg-blue-600",
             icon: <Package size={64} />,
-            title: "Total Deliveries",
+            title: "Delivered orders",
             value: stats.total_orders,
-            description: "That's a lot of boxes on your doorstep!",
+            description: "Completed deliveries with a valid weight in 2025.",
         },
         {
             bgColor: "bg-purple-600",
             icon: <Truck size={64} />,
             title: "Distance Traveled",
             value: `${stats.total_distance_km.toLocaleString()} km`,
-            description: "Your packages traveled around the world!",
+            description: "Total shipment distance for delivered orders.",
         },
         {
             bgColor: "bg-green-600",
             icon: <Leaf size={64} />,
             title: "Carbon Offset",
             value: `${stats.total_carbon_saved_g} g`,
-            description: "Thanks for choosing eco-friendly shipping options.",
+            description: "Reported offsets only. Missing values contribute zero.",
         },
         {
             bgColor: "bg-orange-600",
@@ -73,16 +74,16 @@ export default function WrappedPage() {
         {
             bgColor: "bg-red-600",
             icon: <Clock size={64} />,
-            title: "Speedy Delivery",
-            value: `${stats.avg_delivery_time} days`,
-            description: "Average time from order to doorstep.",
+            title: "Estimated transit",
+            value: stats.avg_delivery_time === null ? "No deliveries" : `${stats.avg_delivery_time} days`,
+            description: "Estimated at 500 km per day. Actual arrival times are unavailable.",
         },
         {
             bgColor: "bg-indigo-600",
             icon: <Award size={64} />,
-            title: "Favorite Carrier",
-            value: stats.favorite_carrier,
-            description: "You seem to prefer this carrier the most.",
+            title: "Most used carrier",
+            value: stats.favorite_carrier ?? "No deliveries",
+            description: "Based on delivered orders. Ties are resolved alphabetically.",
         },
     ];
 
@@ -97,6 +98,8 @@ export default function WrappedPage() {
 
     return (
         <div className="h-screen w-screen overflow-hidden bg-black">
+            <Link href="/" className="fixed left-5 top-5 z-10 rounded-full bg-black/50 px-4 py-2">← Customers</Link>
+            <p className="pointer-events-none fixed inset-x-0 bottom-6 z-10 text-center text-white">{stats.name} · {currentSlide + 1} / {slides.length} · Tap to advance</p>
             {slides.map((slide, index) => (
                 <WrappedSlide
                     key={index}

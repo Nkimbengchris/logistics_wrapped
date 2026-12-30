@@ -3,5 +3,6 @@ logistics_dbt:
   outputs:
     dev:
       type: duckdb
-      path: '../logistics.duckdb' # Path relative to the dbt project folder
-      schema: 'main'
+      path: "{{ env_var('WRAPPED_BUILD_DB') }}"
+      schema: main
+      threads: 2
