@@ -11,16 +11,18 @@
 [Publication code](ingest_data.py) · [Reconciliation SQL](logistics_dbt/tests/reconcile_deliveries.sql) · [Replay and failure test](tests/test_snapshot.py)
 
 ```mermaid
-flowchart LR
-  A[JSON snapshots] -->|dlt| B[(Candidate DuckDB)]
-  B --> C[dbt staging]
-  C --> D[Rejected weights]
-  C --> E[Delivery mart]
-  E --> F{Checks pass?}
-  F -->|Yes| G[(Published snapshot)]
-  F -->|No| H[Discard candidate]
-  G --> I[FastAPI] --> J[Next.js]
+flowchart TD
+  A["Users, orders and shipments in JSON"] --> B["dlt loads a temporary DuckDB file"]
+  B --> C["dbt delivery totals per user"]
+  B --> D["dbt rejects missing or invalid weights"]
+  C --> E{"Keys, counts and totals pass?"}
+  D --> E
+  E -->|Yes| F["Checkpoint and swap the file"]
+  E -->|No| G["Discard candidate and keep prior file"]
+  F --> H["FastAPI reads published data for Next.js"]
 ```
+
+The [publisher](ingest_data.py) builds the temporary database on the same filesystem as the published file. Invalid weights go to a separate table. A duplicate shipment fails the build. Only a successful build reaches the file swap, so new API requests see a complete snapshot.
 
 ## Run locally
 
