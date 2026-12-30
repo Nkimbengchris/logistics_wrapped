@@ -1,5 +1,7 @@
 # Logistics Wrapped
 
+[![Run checks](https://github.com/Nkimbengchris/logistics_wrapped/actions/workflows/ci.yml/badge.svg)](https://github.com/Nkimbengchris/logistics_wrapped/actions/workflows/ci.yml)
+
 **How many deliveries did each customer receive in 2025?** A customer can place an order without receiving a package. This pipeline checks a full export, publishes one summary per user and serves it to a searchable dashboard.
 
 | 500 synthetic orders | 8 rejected | 492 valid | 133 delivered |
